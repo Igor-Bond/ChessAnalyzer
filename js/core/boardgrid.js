@@ -59,7 +59,10 @@ export const СХЕМА_УГЛОВ = {
                     left: { type: 'STRING' },
                     right: { type: 'STRING' }
                 },
-                required: ['image', 'found']
+                // Всё обязательно: необязательное модель пропускает — живьём
+                // отдала три угла без подписей. Нет подписи — пустая строка.
+                required: ['image', 'found', ...ПОЛОЖЕНИЯ, 'bottom', 'top', 'left', 'right'],
+                propertyOrdering: ['image', 'found', ...ПОЛОЖЕНИЯ, 'bottom', 'top', 'left', 'right']
             }
         }
     },
@@ -490,18 +493,33 @@ export function развернуть(расстановка) {
 
 // ================== ОТВЕТЫ ==================
 
-/** Ответ об углах — по снимкам: { точки (доли снимка, поКругу), края } или null. */
+/**
+ * Ответ об углах — по снимкам: { точки (доли снимка, поКругу), края } или null.
+ *
+ * Угла может не хватать: живьём gemini-3.6-flash отдала три угла из
+ * четырёх. Четвёртый достраивается до параллелограмма — грубо, но сетку
+ * дальше всё равно подгоняет узор.
+ */
 export function разобратьУглы(ответ, снимков) {
     const итог = new Array(снимков).fill(null);
     for (const о of Array.isArray(ответ?.images) ? ответ.images : []) {
         const i = Number(о?.image) - 1;
         if (!(i >= 0 && i < снимков) || о.found === false) continue;
 
-        const точки = ПОЛОЖЕНИЯ.map((п) => о[п]).filter((т) => Array.isArray(т) && т.length === 2 && т.every((ч) => Number.isFinite(Number(ч))));
-        if (точки.length !== 4) continue;
+        const точки = ПОЛОЖЕНИЯ.map((п) => {
+            const т = о[п];
+            return Array.isArray(т) && т.length === 2 && т.every((ч) => Number.isFinite(Number(ч))) ? [Number(т[1]) / 1000, Number(т[0]) / 1000] : null;
+        });
+        const нет = точки.filter((т) => !т).length;
+        if (нет > 1) continue;
+        if (нет === 1) {
+            const у = точки.indexOf(null);
+            const [а, б, против] = [точки[(у + 1) % 4], точки[(у + 3) % 4], точки[(у + 2) % 4]];
+            точки[у] = [а[0] + б[0] - против[0], а[1] + б[1] - против[1]];
+        }
 
         итог[i] = {
-            точки: поКругу(точки.map(([y, x]) => [Number(x) / 1000, Number(y) / 1000])),
+            точки: поКругу(точки),
             края: { bottom: о.bottom, top: о.top, left: о.left, right: о.right }
         };
     }
