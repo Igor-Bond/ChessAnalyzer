@@ -690,19 +690,22 @@ button, input, select, textarea { font: inherit; color: inherit; }
     --st-doubt: var(--c-inaccuracy);
     --st-pinned: var(--accent);
     --st-stop: var(--c-blunder);
+    --st-guess: var(--c-mistake);
 }
 
 .st-исправлено, .recog-sum .st-исправлено b { color: var(--st-fixed); }
 .st-сомнение, .recog-sum .st-сомнение b { color: var(--st-doubt); }
 .st-закреплено { color: var(--st-pinned); }
 .st-стоп { color: var(--st-stop); }
+.st-догадка { color: var(--st-guess); }
 .st-уверенно { color: var(--text); }
 
 .mv-btn.st-исправлено { box-shadow: inset 0 -2px 0 var(--st-fixed); }
 .mv-btn.st-сомнение { box-shadow: inset 0 -2px 0 var(--st-doubt); }
 .mv-btn.st-закреплено { box-shadow: inset 0 -2px 0 var(--st-pinned); }
 .mv-btn.st-стоп { box-shadow: inset 0 0 0 2px var(--st-stop); text-align: center; }
-.mv-btn.on.st-исправлено, .mv-btn.on.st-сомнение, .mv-btn.on.st-закреплено, .mv-btn.on.st-стоп { color: var(--accent-ink); }
+.mv-btn.st-догадка { box-shadow: inset 0 0 0 2px var(--st-guess); }
+.mv-btn.on.st-исправлено, .mv-btn.on.st-сомнение, .mv-btn.on.st-закреплено, .mv-btn.on.st-стоп, .mv-btn.on.st-догадка { color: var(--accent-ink); }
 
 .legend { display: flex; gap: 12px; flex-wrap: wrap; margin: -4px 0 8px; }
 .legend span::before { content: "●"; margin-right: 4px; }

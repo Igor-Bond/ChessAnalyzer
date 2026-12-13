@@ -73,7 +73,7 @@ export async function уменьшить(файл, { max = СТОРОНА, ка�
  *
  * @returns {Promise<string|null>} адрес картинки или null, если рамки нет
  */
-export async function вырезать(снимок, рамка, { запас = 0.6 } = {}) {
+export async function вырезать(снимок, рамка, { запас = 0.6, ширина = 0 } = {}) {
     if (!снимок?.адрес || !Array.isArray(рамка) || рамка.length !== 4) return null;
 
     const [y0, x0, y1, x1] = рамка.map((ч) => Math.max(0, Math.min(1000, Number(ч) || 0)));
@@ -93,11 +93,17 @@ export async function вырезать(снимок, рамка, { запас = 
     const право = Math.min(W, (x1 / 1000) * W + ш * запас);
     const низ = Math.min(H, (y1 / 1000) * H + в * запас * 1.5);
 
+    // Для модели вырезка увеличивается: клетка на снимке с телефона — пара
+    // десятков точек, и мелкий рисунок модель видит хуже крупного. Сведений
+    // от увеличения не прибавится, но и терять их при разборе она перестанет
+    const масштаб = ширина ? Math.min(4, Math.max(1, ширина / (право - лево))) : 1;
+
     const холст = document.createElement('canvas');
-    холст.width = Math.max(1, Math.round(право - лево));
-    холст.height = Math.max(1, Math.round(низ - верх));
+    холст.width = Math.max(1, Math.round((право - лево) * масштаб));
+    холст.height = Math.max(1, Math.round((низ - верх) * масштаб));
 
     const к = холст.getContext('2d');
+    к.imageSmoothingQuality = 'high';
     к.drawImage(картинка, лево, верх, право - лево, низ - верх, 0, 0, холст.width, холст.height);
 
     // Сама клетка обведена: в вырезке с запасом видно три-четыре хода, и
@@ -106,7 +112,7 @@ export async function вырезать(снимок, рамка, { запас = 
     const цвет = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || 'green';
     к.strokeStyle = цвет;
     к.lineWidth = Math.max(2, Math.round(холст.width / 120));
-    к.strokeRect((x0 / 1000) * W - лево, (y0 / 1000) * H - верх, ш, в);
+    к.strokeRect(((x0 / 1000) * W - лево) * масштаб, ((y0 / 1000) * H - верх) * масштаб, ш * масштаб, в * масштаб);
 
     return холст.toDataURL('image/jpeg', 0.9);
 }

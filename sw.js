@@ -14,7 +14,7 @@
  * установленных приложений останется старый кэш.
  */
 
-const APP_VERSION = 'v19';
+const APP_VERSION = 'v20';
 const CACHE_NAME = `chess-${APP_VERSION}`;
 
 const СРОК_СЕТИ = 3000;
@@ -58,6 +58,7 @@ const ФАЙЛЫ = [
     'js/core/engine.js',
     'js/core/explain.js',
     'js/core/game.js',
+    'js/core/handwriting.js',
     'js/core/icons.js',
     'js/core/install.js',
     'js/core/notation.js',
