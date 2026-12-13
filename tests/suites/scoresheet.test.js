@@ -8,7 +8,7 @@
 
 import { describe, it, equal, assert } from '../runner.js';
 import { разобратьОтвет, сверить, сомнительные, вопрос, СХЕМА, спорныеКлетки, вопросУточнения, применитьУточнение } from '../../js/core/scoresheet.js';
-import { ai, причина } from '../../js/core/ai.js';
+import { ai, причина, настройкаМышления } from '../../js/core/ai.js';
 
 /** Полуходы из списка прочтений: каждое — строка или массив вариантов. */
 function бланк(...клетки) {
@@ -448,5 +448,56 @@ describe('Google перегружен', () => {
     it('запасные модели: сначала flash, потом pro, без лёгких и служебных', () => {
         equal(ai.запасные(['gemini-3.5-flash', 'gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite', 'gemini-2.5-flash-image', 'gemini-2.0-flash'], 'gemini-3.5-flash'),
             ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-pro']);
+    });
+});
+
+describe('Скорость чтения: размышления модели', () => {
+    /** Поддельный Google, запоминающий тела запросов. */
+    async function сТелами(ответы, работа) {
+        const настоящий = globalThis.fetch;
+        const тела = [];
+        let i = 0;
+        globalThis.fetch = async (url, п) => {
+            тела.push(JSON.parse(п.body));
+            const [код, тело] = ответы[Math.min(i++, ответы.length - 1)];
+            return new Response(JSON.stringify(тело), { status: код, headers: { 'Content-Type': 'application/json' } });
+        };
+        try {
+            return { итог: await работа(), тела };
+        } finally {
+            globalThis.fetch = настоящий;
+        }
+    }
+
+    it('поле размышлений — по поколению модели', () => {
+        equal(настройкаМышления('gemini-3.8-flash', 'low'), { thinkingLevel: 'low' });
+        equal(настройкаМышления('gemini-4-carbon', 'low'), { thinkingLevel: 'low' });
+        equal(настройкаМышления('gemini-flash-latest', 'low'), { thinkingLevel: 'low' });
+        equal(настройкаМышления('gemini-2.5-flash', 'low'), { thinkingBudget: 0 });
+        equal(настройкаМышления('gemini-2.5-pro', 'low'), null, 'у 2.5 pro размышления не выключаются');
+        equal(настройкаМышления('gemini-3.8-flash', null), null);
+    });
+
+    it('чтение просит «low» и разрешение; без них — как решит Google', async () => {
+        const { тела } = await сТелами([ГОТОВО, ГОТОВО], async () => {
+            await ai.спроситьJSON({ ключ: 'к', модели: ['gemini-3.8-flash'], текст: 'x', думать: 'low', разрешение: 'MEDIUM', паузы: [0] });
+            await ai.спроситьJSON({ ключ: 'к', модели: ['gemini-3.8-flash'], текст: 'x', паузы: [0] });
+        });
+
+        equal(тела[0].generationConfig.thinkingConfig, { thinkingLevel: 'low' });
+        equal(тела[0].generationConfig.mediaResolution, 'MEDIA_RESOLUTION_MEDIUM');
+        equal(тела[1].generationConfig.thinkingConfig, undefined);
+        equal(тела[1].generationConfig.mediaResolution, undefined);
+    });
+
+    it('модель отвергла настройку размышлений — тот же запрос без неё, ответ есть', async () => {
+        const ОТКАЗ = [400, { error: { code: 400, message: 'Thinking level is not supported for this model.', status: 'INVALID_ARGUMENT' } }];
+        const { итог, тела } = await сТелами([ОТКАЗ, ГОТОВО], () => ai.спроситьJSON({
+            ключ: 'к', модели: ['gemini-3.8-flash'], текст: 'x', думать: 'low', паузы: [0]
+        }));
+
+        equal(итог, { moves: [] });
+        equal(тела.length, 2);
+        equal(тела[1].generationConfig.thinkingConfig, undefined);
     });
 });
