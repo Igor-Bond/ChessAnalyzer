@@ -17,6 +17,7 @@ import { синхронизация } from '../../js/core/autosync.js';
 import { установка } from '../../js/core/install.js';
 import { задачник, изLichess } from '../../js/core/puzzles.js';
 import { сброситьЗадачи } from '../../js/modules/puzzles.js';
+import { разобратьДоску } from '../../js/core/boardread.js';
 import { Chess } from '../../js/core/chess.js';
 import { МАТ_В_ДВА, МАТ_В_ОДИН, поддельнаяЗагрузка, партияСРазбором } from './puzzles.test.js';
 
@@ -725,6 +726,99 @@ describe('Свободная доска', () => {
 
         app.go('архив');
         хранилище.стереть();
+    });
+});
+
+describe('Позиция с фото доски', () => {
+    /** Снимок — нарисованный холст через настоящее поле выбора файла. */
+    async function выбратьСнимок(селектор) {
+        const холст = document.createElement('canvas');
+        холст.width = 400;
+        холст.height = 400;
+        холст.getContext('2d').fillRect(0, 0, 50, 50);
+        const файл = new File([await new Promise((r) => холст.toBlob(r, 'image/png'))], 'доска.png', { type: 'image/png' });
+
+        const поле = экран().querySelector(селектор);
+        if (!поле) throw new Error(`Нет поля: ${селектор}`);
+        const dt = new DataTransfer();
+        dt.items.add(файл);
+        поле.files = dt.files;
+        поле.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    it('снимок → расстановка с отметками → поворот → чей ход → доигрыш', async () => {
+        хранилище.стереть();
+        хранилище.настроить({ ключ: 'тестовый-ключ', глубина: 10 });
+
+        // Модель «увидела» доску чёрными вниз и не уверена в одной клетке
+        let отправлено = null;
+        распознавание.задатьЧтецаДоски(async (снимок) => {
+            отправлено = снимок;
+            return разобратьДоску({
+                found: true, bottom: 'black', toMove: 'unknown',
+                rows: ['...K....', '........', '........', '........', '........', '........', '........', '...k...Q'],
+                unsure: [[7, 7]]
+            });
+        });
+
+        try {
+            app.go('доска', 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
+            assert(экран().querySelector('input[type="file"][data-change="доска-фото"][capture="environment"]'), 'нет кнопки «Сфотографировать доску»');
+            await выбратьСнимок('input[type="file"][data-change="доска-фото"]:not([capture])');
+
+            await дождаться(() => экран().querySelector('[data-action="расстановка-повернуть"]'), 'позиция прочитана');
+            equal(немыеКнопки(), []);
+            assert(отправлено?.mime === 'image/jpeg' && отправлено.data.length > 100, 'снимок не уменьшен в JPEG');
+
+            // Чёрные внизу: нижний ряд снимка, слева направо, — это h8…a8
+            const фигуры = () => Object.fromEntries([...экран().querySelectorAll('.board .piece')].map((п) => [п.dataset.at, п.dataset.piece]));
+            equal(фигуры(), { e1: 'wK', e8: 'bK', a8: 'wQ' });
+            assert(экран().querySelector('.board .hl-doubt'), 'неуверенная клетка не обведена');
+            assert(/Чей ход, по снимку не видно/.test(экран().textContent), 'не сказано выбрать, чей ход');
+
+            // Ферзь на a8 даёт шах чёрному королю — при ходе белых так не бывает
+            await нажать('[data-action="расстановка-готово"]');
+            assert(/шах/.test(экран().querySelector('.form-error')?.textContent || ''), 'нет отказа: шах стороне, что не ходит');
+
+            // Повернуть на пол-оборота — и позиция уже другая; ход чёрных
+            await нажать('[data-action="расстановка-повернуть"]');
+            await нажать('[data-action="расстановка-повернуть"]');
+            equal(фигуры(), { d8: 'wK', d1: 'bK', h1: 'wQ' });
+            await нажать('[data-action="расстановка-очередь"][data-side="b"]');
+            await нажать('[data-action="расстановка-готово"]');
+
+            assert(экран().querySelector('[data-action="доиграть"]:not([disabled])'), 'не перешли к доигрышу');
+            assert(app.route.name === 'доска');
+        } finally {
+            распознавание.задатьЧтецаДоски(null);
+            хранилище.стереть();
+            app.go('архив');
+        }
+    });
+
+    it('доски на снимке нет — понятный отказ, расстановка не тронута', async () => {
+        хранилище.настроить({ ключ: 'тестовый-ключ' });
+        распознавание.задатьЧтецаДоски(async () => разобратьДоску({ found: false, rows: [], bottom: 'white' }));
+
+        try {
+            app.go('доска', 'расстановка');
+            await выбратьСнимок('input[type="file"][data-change="доска-фото"]:not([capture])');
+            await дождаться(() => экран().querySelector('.form-error'), 'отказ');
+            assert(/не нашлось шахматной доски/.test(экран().textContent), экран().querySelector('.form-error').textContent);
+            equal(экран().querySelectorAll('.board .piece').length, 32, 'расстановка изменилась');
+        } finally {
+            распознавание.задатьЧтецаДоски(null);
+            хранилище.стереть();
+            app.go('архив');
+        }
+    });
+
+    it('без ключа Gemini — подсказка про настройки вместо кнопок снимка', async () => {
+        хранилище.стереть();
+        app.go('доска', 'расстановка');
+        assert(!экран().querySelector('[data-change="доска-фото"]'), 'кнопки снимка без ключа');
+        assert(/ключ Gemini/.test(экран().textContent));
+        app.go('архив');
     });
 });
 

@@ -14,7 +14,7 @@
  * установленных приложений останется старый кэш.
  */
 
-const APP_VERSION = 'v20';
+const APP_VERSION = 'v21';
 const CACHE_NAME = `chess-${APP_VERSION}`;
 
 const СРОК_СЕТИ = 3000;
@@ -52,6 +52,7 @@ const ФАЙЛЫ = [
     'js/core/analyze.js',
     'js/core/autosync.js',
     'js/core/board.js',
+    'js/core/boardread.js',
     'js/core/chess.js',
     'js/core/cloud.js',
     'js/core/details.js',

@@ -265,10 +265,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .board .sq.dark { fill: var(--sq-dark); }
 .board .sq[data-action] { cursor: pointer; }
 .board .piece, .board .hl-last, .board .hl-sel, .board .hl-check,
-.board .target, .board .target-capture, .board .arrow, .board .badge, .board .coord { pointer-events: none; }
+.board .target, .board .target-capture, .board .arrow, .board .badge, .board .coord, .board .hl-doubt { pointer-events: none; }
 
 .board .hl-last { fill: var(--hl-last); }
 .board .hl-sel { fill: var(--hl-sel); }
+.board .hl-doubt { fill: none; stroke: var(--c-mistake); stroke-width: 7; stroke-dasharray: 16 10; }
 .board .hl-check { fill: var(--hl-check); filter: blur(10px); }
 .board .target { fill: var(--target); }
 .board .target-capture { fill: none; stroke: var(--target); stroke-width: 8; }
