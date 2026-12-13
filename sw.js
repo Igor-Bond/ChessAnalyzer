@@ -14,7 +14,7 @@
  * установленных приложений останется старый кэш.
  */
 
-const APP_VERSION = 'v21';
+const APP_VERSION = 'v22';
 const CACHE_NAME = `chess-${APP_VERSION}`;
 
 const СРОК_СЕТИ = 3000;
@@ -74,6 +74,7 @@ const ФАЙЛЫ = [
     'js/core/sync.js',
     'js/core/trackerkey.js',
     'js/core/ui.js',
+    'js/core/versus.js',
 
     'js/modules/details.js',
     'js/modules/entry.js',

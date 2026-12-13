@@ -298,3 +298,44 @@ describe('Движок и разбор: найденное ревизией', ()
         assert(р2.оценки[2].второй, 'нет второй линии для сыгранного лучшего хода');
     });
 });
+
+describe('Игра против движка: сила', () => {
+    it('в сборке есть ограничение силы: UCI_LimitStrength, UCI_Elo от 1320, Skill Level', async () => {
+        const д = new Движок();
+        const строки = [];
+        await д.запустить();
+        await д.ждать('uciok', () => д.послать('uci'), (с) => строки.push(с));
+        д.остановить();
+
+        const текст = строки.join('\n');
+        assert(/option name UCI_LimitStrength type check/.test(текст), 'нет UCI_LimitStrength');
+        assert(/option name UCI_Elo type spin default \d+ min 1320 max \d+/.test(текст), 'нет UCI_Elo с нижней границей 1320');
+        assert(/option name Skill Level type spin/.test(текст), 'нет Skill Level');
+    });
+
+    it('ослабленный ход — допустимый; следующий разбор снова в полную силу', async () => {
+        const д = движок();
+        const отправлено = [];
+        const послать = д.послать.bind(д);
+        д.послать = (к) => { отправлено.push(к); послать(к); };
+
+        try {
+            const uci = await д.сыграть('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1', { elo: 1350, время: 200 });
+            assert(/^[a-h][1-8][a-h][1-8]/.test(uci), uci);
+            assert(отправлено.includes('setoption name UCI_LimitStrength value true'), 'сила не ограничена');
+            assert(отправлено.includes('setoption name UCI_Elo value 1350'), 'не тот рейтинг');
+
+            отправлено.length = 0;
+            await д.оценить('6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1', { глубина: 6 });
+            assert(отправлено.includes('setoption name UCI_LimitStrength value false'), 'разбор остался ослабленным');
+            assert(отправлено.includes('setoption name Skill Level value 20'), 'навык не возвращён');
+
+            // Сила та же — команды не повторяются
+            отправлено.length = 0;
+            await д.оценить('6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1', { глубина: 6 });
+            assert(!отправлено.some((к) => к.startsWith('setoption name UCI_LimitStrength')), 'сила переставляется без нужды');
+        } finally {
+            д.послать = послать;
+        }
+    });
+});

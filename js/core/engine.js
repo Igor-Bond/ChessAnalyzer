@@ -16,6 +16,11 @@
 
 const ПУТЬ = new URL('../../vendor/stockfish/stockfish-19-lite-single.js', import.meta.url).href;
 
+/** Полная сила — как движок приходит из коробки; ELO_ОТ…ELO_ДО — пределы UCI_Elo Stockfish 19. */
+const ПОЛНАЯ = 'полная';
+const ELO_ОТ = 1320;
+const ELO_ДО = 3190;
+
 /**
  * Разобрать строку «info … score cp 35 … multipv 1 … pv e2e4 e7e5».
  *
@@ -86,6 +91,7 @@ export class Движок {
         this.слушатель = null;
         this.отказ = null;
         this.multipv = 1;
+        this.сила = ПОЛНАЯ;
     }
 
     /** Поднять поток и дождаться «uciok» — один раз, пока поток жив. */
@@ -219,6 +225,7 @@ export class Движок {
         this.слушатель = null;
         this.отказ = null;
         this.multipv = 1;
+        this.сила = ПОЛНАЯ;
 
         отказ?.(ошибка);
     }
@@ -234,6 +241,7 @@ export class Движок {
     оценить(fen, { глубина = 14, линий = 1, ходы = null } = {}) {
         const работа = this.очередь.then(async () => {
             await this.запустить();
+            this.задатьСилу(null);
 
             if (this.multipv !== линий) {
                 this.послать(`setoption name MultiPV value ${линий}`);
@@ -256,6 +264,58 @@ export class Движок {
         });
 
         // Упавший запрос не должен останавливать очередь для следующих
+        this.очередь = работа.catch(() => {});
+        return работа;
+    }
+
+    /**
+     * Сила движка: полная для разбора, ограниченная для игры с человеком.
+     *
+     * Движок на приложение один (движок()), и ослабленный для игры он не
+     * должен остаться таким для разбора: каждый расчёт оценки сам ставит
+     * полную силу (оценить), а команды шлются, только когда сила меняется.
+     *
+     * @param {null | { elo?: number, навык?: number }} сила — null: полная
+     */
+    задатьСилу(сила) {
+        const elo = сила?.elo ? Math.max(ELO_ОТ, Math.min(ELO_ДО, Math.round(сила.elo))) : null;
+        const навык = Number.isInteger(сила?.навык) ? Math.max(0, Math.min(20, сила.навык)) : 20;
+        const ключ = elo || навык < 20 ? `${elo}|${навык}` : ПОЛНАЯ;
+        if (ключ === this.сила) return;
+
+        this.послать(`setoption name UCI_LimitStrength value ${elo ? 'true' : 'false'}`);
+        if (elo) this.послать(`setoption name UCI_Elo value ${elo}`);
+        this.послать(`setoption name Skill Level value ${навык}`);
+        this.сила = ключ;
+    }
+
+    /**
+     * Ход движка в игре против человека (Р-36).
+     *
+     * Сила — средствами самого Stockfish: UCI_Elo ограничивает его до
+     * рейтинга (от 1320), Skill Level ниже — для совсем слабой игры. Думает
+     * он по времени, а не по глубине: на телефоне и компьютере ответ приходит
+     * одинаково быстро.
+     *
+     * @param {{ elo?, навык?, время?, глубина? }} уровень
+     * @returns {Promise<string>} ход в машинной записи (e2e4, e7e8q)
+     */
+    сыграть(fen, { elo = null, навык = null, время = 800, глубина = null } = {}) {
+        const работа = this.очередь.then(async () => {
+            await this.запустить();
+            this.задатьСилу({ elo, навык });
+
+            if (this.multipv !== 1) {
+                this.послать('setoption name MultiPV value 1');
+                this.multipv = 1;
+            }
+
+            this.послать(`position fen ${fen}`);
+            const команда = глубина ? `go depth ${глубина}` : `go movetime ${время}`;
+            const конец = await this.ждать('bestmove', () => this.послать(команда));
+            return конец.split(' ')[1];
+        });
+
         this.очередь = работа.catch(() => {});
         return работа;
     }
