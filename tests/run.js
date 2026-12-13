@@ -20,6 +20,7 @@ await import('./suites/review.test.js');
 await import('./suites/details.test.js');
 await import('./suites/playout.test.js');
 await import('./suites/boardread.test.js');
+await import('./suites/boardgrid.test.js');
 await import('./suites/versus.test.js');
 await import('./suites/puzzles.test.js');
 await import('./suites/board.test.js');
