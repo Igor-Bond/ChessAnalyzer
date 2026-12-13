@@ -651,3 +651,26 @@ describe('Скорость чтения: дубль — соседней мод�
         }
     });
 });
+
+describe('Квота модели исчерпана', () => {
+    it('дневная квота основной модели кончилась — чтение идёт следующей моделью, человеку сказано', async () => {
+        const КВОТА = [429, { error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'You exceeded your current quota. Quota exceeded for metric: generate_content_free_tier_requests, limit: 20, model: gemini-3.8-flash. Please retry in 19h54m.' } }];
+        const состояния = [];
+        const { итог, запросы } = await сПоддельнымGoogle([КВОТА, ГОТОВО], () => ai.спроситьJSON({
+            ключ: 'к', модели: ['gemini-3.8-flash', 'gemini-3.7-flash'], текст: 'x', паузы: [0, 0, 0], наСостояние: (с) => состояния.push(с)
+        }));
+
+        equal(итог, { moves: [] });
+        assert(запросы.at(-1).includes('gemini-3.7-flash'), 'следующая модель не спрошена');
+        assert(состояния.some((с) => /квот/i.test(с)), `не сказано про квоту: ${JSON.stringify(состояния)}`);
+    });
+
+    it('квота кончилась у всех моделей — понятный отказ', async () => {
+        const КВОТА = [429, { error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'You exceeded your current quota.' } }];
+        let текст = '';
+        try {
+            await сПоддельнымGoogle([КВОТА], () => ai.спроситьJSON({ ключ: 'к', модели: ['gemini-a', 'gemini-b'], текст: 'x', паузы: [0] }));
+        } catch (e) { текст = e.message; }
+        assert(/квот/i.test(текст), текст);
+    });
+});
