@@ -256,11 +256,18 @@ export const ai = {
         };
 
         const url = `${ENDPOINT}/${encodeURIComponent(модель)}:generateContent?key=${encodeURIComponent(ключ)}`;
+        const начало = Date.now();
         const данные = await запрос(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(тело)
         });
+
+        // Сколько шло и на что ушло — в консоль: по этому видно, что тормозит
+        // чтение — размышления модели или длина ответа (Р-37)
+        const и = данные?.usageMetadata;
+        console.info('[Gemini]', модель, `${((Date.now() - начало) / 1000).toFixed(1)} с`,
+            и ? `вход ${и.promptTokenCount ?? '?'}, ответ ${и.candidatesTokenCount ?? '?'}, мысли ${и.thoughtsTokenCount ?? 0}` : '');
 
         return ai.прочитатьJSON(данные);
     },
