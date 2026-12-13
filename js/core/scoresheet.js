@@ -22,8 +22,13 @@ import { привести, похожесть } from './handwriting.js';
 /**
  * Схема ответа — Gemini обязан ответить ровно этим JSON.
  *
- * Рамка клетки — [ymin, xmin, ymax, xmax] в долях тысячи: так Gemini
- * описывает места на снимке, и так он делает это точнее всего.
+ * Места на снимке — рамками блоков, а не клеток (Р-37). Время чтения
+ * уходит на длину ответа, а не на размышления: на бланке в 35 ходов
+ * gemini-3.8-flash писала 2256 токенов за 77 с, и половина из них — по две
+ * рамки на строку. Строки печатного бланка одной высоты, поэтому рамка
+ * блока, его первый и последний номер и границы колонок дают место любой
+ * клетки (рамкаКлетки). Рамка — [ymin, xmin, ymax, xmax] в долях тысячи:
+ * так Gemini описывает места на снимке точнее всего.
  */
 export const СХЕМА = {
     type: 'OBJECT',
@@ -33,17 +38,29 @@ export const СХЕМА = {
         event: { type: 'STRING' },
         date: { type: 'STRING' },
         result: { type: 'STRING' },
+        blocks: {
+            type: 'ARRAY',
+            items: {
+                type: 'OBJECT',
+                properties: {
+                    page: { type: 'INTEGER' },
+                    first: { type: 'INTEGER' },
+                    last: { type: 'INTEGER' },
+                    box: { type: 'ARRAY', items: { type: 'INTEGER' } },
+                    whiteX: { type: 'INTEGER' },
+                    blackX: { type: 'INTEGER' }
+                },
+                required: ['first', 'last', 'box']
+            }
+        },
         moves: {
             type: 'ARRAY',
             items: {
                 type: 'OBJECT',
                 properties: {
                     n: { type: 'INTEGER' },
-                    page: { type: 'INTEGER' },
                     w: { type: 'ARRAY', items: { type: 'STRING' } },
-                    b: { type: 'ARRAY', items: { type: 'STRING' } },
-                    wBox: { type: 'ARRAY', items: { type: 'INTEGER' } },
-                    bBox: { type: 'ARRAY', items: { type: 'INTEGER' } }
+                    b: { type: 'ARRAY', items: { type: 'STRING' } }
                 },
                 required: ['n', 'w', 'b']
             }
@@ -67,8 +84,10 @@ The player writes in German algebraic notation: K = king, D = queen, T = rook, L
 Return every move in game order. The move numbers are printed on the sheet; the rows are grouped in two or three blocks side by side (for example 1–20 | 21–40 | 41–60, or 1–30 | 31–60), each row: number, white's move, black's move. Read block by block, top to bottom, and give "n" exactly as the printed number of that row; a second page continues the numbering.
 For each move number give:
 - "w": white's half-move, "b": black's half-move — each as a list of up to 3 alternative readings of the handwriting, most likely first. Copy the characters exactly as written (do not translate letters to another notation, do not add check signs that are not there, do not correct moves that look impossible — the player may have written them wrongly). Where letters or digits could be confused (L/h, S/5/g, f/x/t, a/q/2, 4/9, 5/6, 8/0), give the other reading as an alternative. If a move was crossed out and rewritten, give only the rewritten move. Pawn captures are sometimes written with files only, like "ed" or "e:d" — copy them so. If a cell is empty, give an empty list.
-- "wBox", "bBox": the bounding box of that handwritten cell as [ymin, xmin, ymax, xmax], normalized to 0–1000 of its image.
-- "page": the 0-based index of the image the move is on.
+Do not give coordinates per move. Instead describe each block of rows once in "blocks":
+- "page": the 0-based index of the image; "first", "last": the first and the last printed move number of the block (all its rows, also the empty ones);
+- "box": [ymin, xmin, ymax, xmax] normalized to 0–1000 of the image — from the top edge of the block's first row to the bottom edge of its last row, from the left edge of the number column to the right edge of black's column;
+- "whiteX", "blackX": the x coordinate (0–1000) where white's column starts and where black's column starts.
 Stop after the last move actually written. Never invent moves, never continue the game yourself.
 Also read the header if present: "white", "black" (player names), "event", "date" (as YYYY-MM-DD if possible), "result" (1-0, 0-1, 1/2-1/2). Leave unknown fields empty.`;
 }
@@ -104,20 +123,58 @@ function поНомерам(ходы) {
     return итог;
 }
 
+/** Блоки строк из ответа: годные рамки и номера, без мусора. */
+function блоки(ответ) {
+    return (Array.isArray(ответ?.blocks) ? ответ.blocks : [])
+        .map((б) => {
+            const box = Array.isArray(б?.box) && б.box.length === 4 ? б.box.map(Number) : null;
+            const first = Number(б?.first);
+            const last = Number(б?.last);
+            if (!box || !box.every(Number.isFinite) || !(box[2] > box[0]) || !(box[3] > box[1])) return null;
+            if (!Number.isInteger(first) || !Number.isInteger(last) || last < first) return null;
+            return { page: Number.isInteger(б.page) ? б.page : 0, first, last, box, whiteX: Number(б.whiteX), blackX: Number(б.blackX) };
+        })
+        .filter(Boolean);
+}
+
+/**
+ * Рамка клетки по рамке её блока: строки печатного бланка одной высоты.
+ *
+ * Колонки — по границам, что назвала модель; не назвала или назвала
+ * нелепо — по долям, обычным для бланков: номер ~10%, белые до середины
+ * оставшегося, дальше чёрные.
+ */
+export function рамкаКлетки(блок, номер, чёрные) {
+    const [y0, x0, y1, x1] = блок.box;
+    const строк = блок.last - блок.first + 1;
+    const высота = (y1 - y0) / строк;
+    const верх = y0 + (номер - блок.first) * высота;
+
+    const ширина = x1 - x0;
+    const белыеX = блок.whiteX > x0 && блок.whiteX < x1 ? блок.whiteX : x0 + ширина * 0.1;
+    const чёрныеX = блок.blackX > белыеX && блок.blackX < x1 ? блок.blackX : белыеX + (x1 - белыеX) / 2;
+
+    return [верх, чёрные ? чёрныеX : белыеX, верх + высота, чёрные ? x1 : чёрныеX].map(Math.round);
+}
+
 /**
  * Ответ модели — в полуходы, с недоверием ко всему.
  *
  * Порядок — по номерам ходов, если они годны (поНомерам), иначе по месту в
  * списке. Пустая клетка белых посреди партии — сигнал «не прочитано», а не
  * конец: конец — это последний непустой полуход или результат, вписанный
- * в клетку хода.
+ * в клетку хода. Место клетки на снимке — из рамки её блока (рамкаКлетки);
+ * рамки самих клеток (прежний вид ответа) тоже понимаются.
  *
  * @returns {{ полуходы: Array<{прочтения, рамка, страница}>, заголовки }}
  */
 export function разобратьОтвет(ответ) {
     const ходы = поНомерам(Array.isArray(ответ?.moves) ? ответ.moves : []);
     const полуходы = [];
+    const блокиОтвета = блоки(ответ);
     let результатВКлетке = '';
+
+    const блокХода = (н) => блокиОтвета.find((б) => н >= б.first && н <= б.last) || null;
 
     const прочтения = (список) => (Array.isArray(список) ? список : [])
         .map((с) => String(с ?? '').trim())
@@ -130,15 +187,18 @@ export function разобратьОтвет(ответ) {
         : null);
 
     обход: for (const х of ходы) {
-        const страница = Number.isInteger(х?.page) ? х.page : 0;
-        for (const [чей, место] of [[х?.w, х?.wBox], [х?.b, х?.bBox]]) {
+        const блок = блокХода(Number(х?.n));
+        const страница = Number.isInteger(х?.page) ? х.page : (блок?.page ?? 0);
+
+        for (const [чей, место, чёрные] of [[х?.w, х?.wBox, false], [х?.b, х?.bBox, true]]) {
             const п = прочтения(чей);
             // Результат, вписанный вместо хода, — конец записи, а не ход
             if (п.length && РЕЗУЛЬТАТ_В_КЛЕТКЕ.test(п[0])) {
                 результатВКлетке = результатPgn(п[0]);
                 break обход;
             }
-            полуходы.push({ прочтения: п, рамка: рамка(место), страница });
+            const своя = рамка(место);
+            полуходы.push({ прочтения: п, рамка: своя || (блок ? рамкаКлетки(блок, Number(х.n), чёрные) : null), страница });
         }
     }
 
