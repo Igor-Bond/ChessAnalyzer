@@ -623,3 +623,31 @@ describe('Скорость чтения: дубль медленного зап�
         equal(текст, 'упал');
     });
 });
+
+describe('Скорость чтения: дубль — соседней модели', () => {
+    it('основная модель стоит в очереди — дубль спрашивает соседнюю, ответ берётся от неё', async () => {
+        const настоящий = globalThis.fetch;
+        const спрошены = [];
+        globalThis.fetch = (url, п) => new Promise((готово, отказ) => {
+            спрошены.push(String(url).match(/models\/([^:]+):/)?.[1]);
+            if (String(url).includes('gemini-slow')) {
+                п.signal.addEventListener('abort', () => отказ(Object.assign(new Error('прервано'), { name: 'AbortError' })));
+                return;
+            }
+            готово(new Response(JSON.stringify(ГОТОВО[1]), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        });
+
+        const состояния = [];
+        try {
+            const итог = await ai.спроситьJSON({
+                ключ: 'к', модели: ['gemini-slow', 'gemini-next'], текст: 'x', паузы: [0], дубль: 20,
+                наСостояние: (с) => состояния.push(с)
+            });
+            equal(итог, { moves: [] });
+            equal(спрошены, ['gemini-slow', 'gemini-next']);
+            assert(состояния.some((с) => /параллельно спрашиваю gemini-next/.test(с)), JSON.stringify(состояния));
+        } finally {
+            globalThis.fetch = настоящий;
+        }
+    });
+});
