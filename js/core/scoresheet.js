@@ -15,7 +15,7 @@
 
 import { Chess } from './chess.js';
 import { найтиХод, показатьХод } from './notation.js';
-import { привести, похожесть } from './handwriting.js';
+import { привести, похожесть, расстояние } from './handwriting.js';
 
 // ================== ВОПРОС МОДЕЛИ ==================
 
@@ -545,6 +545,21 @@ export function сомнительные(сверка) {
 /** Не больше стольких клеток за раз: дальше ответ медленнее, а польза та же. */
 export const ПРЕДЕЛ_УТОЧНЕНИЯ = 20;
 
+/** Увиденное моделью и выбранный ход расходятся не больше чем на похожую букву. */
+const СОВПАДАЕТ_С_ВИДИМЫМ = 0.5;
+
+/**
+ * Как ещё может быть записан вариант (немецкой записью): без уточнения
+ * фигуры (Sd7 вместо Sfd7) и пешечное взятие вертикалями (ed вместо exd4).
+ */
+function написанияВарианта(запись) {
+    const т = привести(запись);
+    const итог = new Set([т, т.replace(/^([KDTLS])[a-h1-8](x?[a-h][1-8])/, '$1$2')]);
+    const взятие = /^([a-h])x([a-h])[1-8]/.exec(т);
+    if (взятие) итог.add(`${взятие[1]}x${взятие[2]}`);
+    return [...итог];
+}
+
 /**
  * Какие клетки показать модели ещё раз.
  *
@@ -596,7 +611,7 @@ export function вопросУточнения(клетки) {
     });
 
     return `Each image is a crop of a handwritten chess scoresheet in German notation (K king, D queen, T rook, L bishop, S knight, pawns have no letter; "x" or ":" is a capture; check signs may be missing or added). The cell to read is outlined; neighbouring cells are only context.
-For each image, decide which of the listed moves is written in the outlined cell. The options are the moves that are legal in the game at that point; the player may have written the move sloppily, without the capture sign or with a wrong letter, so pick the closest option. Answer choice 0 only if the writing clearly matches none of them.
+For each image, decide which of the listed moves is written in the outlined cell. The options are the moves that are legal in the game at that point. Choose an option only if the handwriting is that move (sloppy letters and a missing capture sign are fine). If what is written does not match any option exactly — the player may have recorded an impossible move by mistake — answer choice 0 and do not pick a merely similar option.
 ${строки.join('\n')}
 Answer for every image: "image" (its number), "choice" (option number, or 0), "reading" (the characters you see).`;
 }
@@ -620,6 +635,13 @@ export function применитьУточнение(полуходы, клет�
         if (!к || !Number.isInteger(выбор) || выбор < 1 || выбор > к.варианты.length) continue;
 
         const запись = показатьХод(к.варианты[выбор - 1], 'de');
+
+        // Выбор — только если модель видит в клетке этот ход: «вижу e4,
+        // выбираю Se4» — подбор похожего на ошибку записи игрока, а не
+        // прочтение (живое чтение, Р-37). Похожая буква допустима
+        const видит = String(о?.reading ?? '').trim();
+        if (видит && !написанияВарианта(запись).some((н) => расстояние(привести(видит), н) <= СОВПАДАЕТ_С_ВИДИМЫМ)) continue;
+
         const п = новые[к.полуход];
         п.прочтения = [запись, ...п.прочтения.filter((х) => х !== запись)].slice(0, 4);
         п.уточнено = true;
