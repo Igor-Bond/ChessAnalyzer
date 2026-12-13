@@ -35,8 +35,13 @@ export const СХЕМА_ДОСКИ = {
 };
 
 /** Вопрос модели — по-английски, как и для бланка (scoresheet.js). */
-export function вопросДоски() {
-    return `The image shows a chess position: a photo of a physical board, a printed diagram or a screenshot.
+export function вопросДоски(снимков = 1) {
+    const несколько = снимков > 1
+        ? `
+The ${снимков} images show the SAME position from different angles. Combine them: a piece hidden or unclear in one image may be clearly visible in another. Describe the board as it appears in the FIRST image (its top, bottom, left and right), and use the other images only to decide what stands on each square. Mark as "unsure" the squares where the images disagree.`
+        : '';
+
+    return `The image shows a chess position: a photo of a physical board, a printed diagram or a screenshot.${несколько}
 Describe the board exactly as it appears in the image. If there is no chessboard, answer "found": false.
 
 - "rows": 8 strings of exactly 8 characters, the rows of the board from the TOP edge of the image to the BOTTOM edge, each row read from LEFT to RIGHT. Use K Q R B N P for white pieces, k q r b n p for black pieces and "." for an empty square.

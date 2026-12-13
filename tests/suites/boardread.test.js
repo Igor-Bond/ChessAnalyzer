@@ -66,3 +66,12 @@ describe('Позиция с фото', () => {
         equal(СХЕМА_ДОСКИ.required, ['found', 'rows', 'bottom']);
     });
 });
+
+describe('Позиция с фото: несколько снимков', () => {
+    it('вопрос для нескольких снимков: одна позиция, ориентация по первому, расхождения — в неуверенные', () => {
+        const т = вопросДоски(3);
+        assert(/3 images show the SAME position/.test(т), т);
+        assert(/FIRST image/.test(т) && /disagree/.test(т), т);
+        assert(!/SAME position/.test(вопросДоски(1)), 'для одного снимка — без речи о нескольких');
+    });
+});

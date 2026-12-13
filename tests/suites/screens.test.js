@@ -824,17 +824,17 @@ describe('Игра против движка', () => {
 
 describe('Позиция с фото доски', () => {
     /** Снимок — нарисованный холст через настоящее поле выбора файла. */
-    async function выбратьСнимок(селектор) {
+    async function выбратьСнимок(селектор, сколько = 1) {
         const холст = document.createElement('canvas');
         холст.width = 400;
         холст.height = 400;
         холст.getContext('2d').fillRect(0, 0, 50, 50);
-        const файл = new File([await new Promise((r) => холст.toBlob(r, 'image/png'))], 'доска.png', { type: 'image/png' });
-
         const поле = экран().querySelector(селектор);
         if (!поле) throw new Error(`Нет поля: ${селектор}`);
         const dt = new DataTransfer();
-        dt.items.add(файл);
+        for (let i = 0; i < сколько; i++) {
+            dt.items.add(new File([await new Promise((r) => холст.toBlob(r, 'image/png'))], `доска${i}.png`, { type: 'image/png' }));
+        }
         поле.files = dt.files;
         поле.dispatchEvent(new Event('change', { bubbles: true }));
     }
@@ -845,8 +845,8 @@ describe('Позиция с фото доски', () => {
 
         // Модель «увидела» доску чёрными вниз и не уверена в одной клетке
         let отправлено = null;
-        распознавание.задатьЧтецаДоски(async (снимок) => {
-            отправлено = снимок;
+        распознавание.задатьЧтецаДоски(async (снимки) => {
+            отправлено = снимки[0];
             return разобратьДоску({
                 found: true, bottom: 'black', toMove: 'unknown',
                 rows: ['...K....', '........', '........', '........', '........', '........', '........', '...k...Q'],
@@ -858,6 +858,10 @@ describe('Позиция с фото доски', () => {
             app.go('доска', 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
             assert(экран().querySelector('input[type="file"][data-change="доска-фото"][capture="environment"]'), 'нет кнопки «Сфотографировать доску»');
             await выбратьСнимок('input[type="file"][data-change="доска-фото"]:not([capture])');
+            // Снимки копятся: чтение — по кнопке, после того как сняли со всех сторон
+            await дождаться(() => экран().querySelector('[data-action="доска-фото-прочитать"]'), 'кнопка чтения');
+            assert(экран().querySelector('.board-shot img'), 'нет миниатюры снимка');
+            await нажать('[data-action="доска-фото-прочитать"]');
 
             await дождаться(() => экран().querySelector('[data-action="расстановка-повернуть"]'), 'позиция прочитана');
             equal(немыеКнопки(), []);
@@ -896,9 +900,50 @@ describe('Позиция с фото доски', () => {
         try {
             app.go('доска', 'расстановка');
             await выбратьСнимок('input[type="file"][data-change="доска-фото"]:not([capture])');
+            await дождаться(() => экран().querySelector('[data-action="доска-фото-прочитать"]'), 'кнопка чтения');
+            await нажать('[data-action="доска-фото-прочитать"]');
             await дождаться(() => экран().querySelector('.form-error'), 'отказ');
             assert(/не нашлось шахматной доски/.test(экран().textContent), экран().querySelector('.form-error').textContent);
             equal(экран().querySelectorAll('.board .piece').length, 32, 'расстановка изменилась');
+        } finally {
+            распознавание.задатьЧтецаДоски(null);
+            хранилище.стереть();
+            app.go('архив');
+        }
+    });
+
+    it('несколько снимков с разных сторон — одно чтение по всем; лишний снимок убирается', async () => {
+        хранилище.стереть();
+        хранилище.настроить({ ключ: 'тестовый-ключ' });
+        let получено = null;
+        распознавание.задатьЧтецаДоски(async (снимки) => {
+            получено = снимки;
+            return разобратьДоску({ found: true, bottom: 'white', rows: ['....k...', '........', '........', '........', '........', '........', '........', '....K..R'] });
+        });
+
+        try {
+            // Вход с главного экрана — доска открывается заново, без чужих снимков
+            app.go('архив');
+            await нажать('[data-action="позиция-с-фото"]');
+            await дождаться(() => app.route.name === 'доска', 'расстановка');
+            // Галерея — сразу три снимка; камера — ещё один
+            await выбратьСнимок('input[type="file"][data-change="доска-фото"][multiple]', 3);
+            await дождаться(() => экран().querySelectorAll('.board-shot').length === 3, 'три миниатюры');
+            await выбратьСнимок('input[type="file"][data-change="доска-фото"][capture="environment"]');
+            await дождаться(() => экран().querySelectorAll('.board-shot').length === 4, 'четвёртая миниатюра');
+            assert(!экран().querySelector('input[data-change="доска-фото"]'), 'после четырёх снимков ещё предлагают снимать');
+            equal(немыеКнопки(), []);
+
+            await нажать('[data-action="доска-фото-убрать"][data-index="1"]');
+            equal(экран().querySelectorAll('.board-shot').length, 3);
+            assert(/по 3 снимкам/.test(экран().querySelector('[data-action="доска-фото-прочитать"]').textContent));
+
+            await нажать('[data-action="доска-фото-прочитать"]');
+            await дождаться(() => экран().querySelector('[data-action="расстановка-повернуть"]'), 'позиция прочитана');
+            equal(получено.length, 3, 'не все снимки ушли в чтение');
+            assert(/по 3 снимкам/.test(экран().textContent), 'не сказано, по скольким снимкам');
+            equal(экран().querySelectorAll('.board .piece').length, 3);
+            assert(!экран().querySelector('.board-shot'), 'прочитанные снимки остались ждать');
         } finally {
             распознавание.задатьЧтецаДоски(null);
             хранилище.стереть();
